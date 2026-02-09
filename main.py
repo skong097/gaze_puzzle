@@ -82,13 +82,16 @@ class PuzzleGame:
         # 축하 파티클 시스템
         self.particles = []
         self.clear_time = 0  # 클리어 시점
+        
+        # 게임 모드
+        self.mode = 'beginner'  # 'beginner' / 'intermediate'
     
     def new_puzzle(self):
         """새 퍼즐 생성"""
         num_diffs = 3 + self.level
         
         self.original, self.modified, self.differences = \
-            self.generator.generate_puzzle(num_diffs=num_diffs, level=self.level)
+            self.generator.generate_puzzle(num_diffs=num_diffs, level=self.level, mode=self.mode)
         
         self.found_count = 0
         self.total_diffs = len(self.differences)
@@ -98,7 +101,8 @@ class PuzzleGame:
         self.dwell_progress = 0.0
         self.state = 'playing'
         
-        print(f"\n🎮 Level {self.level} 시작! 차이점 {self.total_diffs}개를 찾으세요!")
+        mode_label = "초급" if self.mode == 'beginner' else "중급"
+        print(f"\n🎮 [{mode_label}] Level {self.level} 시작! 차이점 {self.total_diffs}개를 찾으세요!")
         for i, d in enumerate(self.differences):
             print(f"   {i+1}. {d['description']}")
     
@@ -182,14 +186,20 @@ class PuzzleGame:
         cv2.putText(screen, f"Level: {self.level}", (580, 40),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, self.COLOR_TEXT, 2)
         
-        cv2.putText(screen, f"Score: {self.score}", (780, 40),
+        # 모드 표시
+        mode_label = "EASY" if self.mode == 'beginner' else "MEDIUM"
+        mode_color = (0, 200, 100) if self.mode == 'beginner' else (0, 140, 255)
+        cv2.putText(screen, mode_label, (750, 40),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.7, mode_color, 2)
+        
+        cv2.putText(screen, f"Score: {self.score}", (900, 40),
                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, self.COLOR_ACCENT, 2)
         
         # 조작 안내
         # 조작 안내 (우측 상단, 2번째 줄)
-        cv2.putText(screen, "Flip:Next  Fist:Restart  Cross:Quit",
-                   (self.SCREEN_W - 370, 55),
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.45, (120, 120, 120), 1)
+        cv2.putText(screen, "Flip:Next  Fist:Restart  Cross:Quit  [M]:Mode",
+                   (self.SCREEN_W - 470, 55),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.42, (120, 120, 120), 1)
         
         # ===== 원본 이미지 =====
         if self.original is not None:
@@ -448,7 +458,8 @@ class PuzzleGame:
         print(" 🎮 숨은 그림 찾기 - 검지 포인팅")
         print(" 👋 손바닥→뒤집기 = 새 게임/다음 레벨")
         print(" 👊 주먹 쥐기(1.5초) = 재시작")
-        print(" ✌️ 브이(2초) = 종료")
+        print(" 🤞 검지+중지 교차(2초) = 종료")
+        print(" [M] 모드 전환 (초급 ↔ 중급)")
         print(" [N]/[R]/[Q] 키도 동작")
         print("=" * 50)
         
@@ -512,6 +523,16 @@ class PuzzleGame:
                     self.level += 1
                 self.new_puzzle()
             elif key == ord('r'):
+                self.new_puzzle()
+            elif key == ord('m'):
+                # 모드 전환
+                if self.mode == 'beginner':
+                    self.mode = 'intermediate'
+                else:
+                    self.mode = 'beginner'
+                mode_label = "초급(낙서)" if self.mode == 'beginner' else "중급(YOLO)"
+                print(f"🔄 모드 전환: {mode_label}")
+                self.level = 1
                 self.new_puzzle()
         
         cap.release()
