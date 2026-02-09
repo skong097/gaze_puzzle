@@ -78,6 +78,10 @@ class PuzzleGame:
         self.orig_y = self.INFO_BAR_H + (self.GAME_AREA_H - self.IMAGE_H) // 2
         self.mod_x = self.IMAGE_W + 60
         self.mod_y = self.orig_y
+        
+        # 축하 파티클 시스템
+        self.particles = []
+        self.clear_time = 0  # 클리어 시점
     
     def new_puzzle(self):
         """새 퍼즐 생성"""
@@ -141,6 +145,8 @@ class PuzzleGame:
                     if self.found_count >= self.total_diffs:
                         self.state = 'clear'
                         self.elapsed = time.time() - self.start_time
+                        self.clear_time = time.time()
+                        self._spawn_celebration()
                         print(f"\n🎉 Level {self.level} 클리어! ({self.elapsed:.1f}초)")
             else:
                 # 새로운 차이점을 가리키기 시작
@@ -180,8 +186,10 @@ class PuzzleGame:
                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, self.COLOR_ACCENT, 2)
         
         # 조작 안내
-        cv2.putText(screen, "[N]New  [R]Restart  [Q]Quit", (980, 40),
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.5, (150, 150, 150), 1)
+        # 조작 안내 (우측 상단, 2번째 줄)
+        cv2.putText(screen, "Flip:Next  Fist:Restart  Cross:Quit",
+                   (self.SCREEN_W - 370, 55),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.45, (120, 120, 120), 1)
         
         # ===== 원본 이미지 =====
         if self.original is not None:
@@ -233,10 +241,10 @@ class PuzzleGame:
             cv2.circle(screen, (cx, cy), 8, color, -1)
             cv2.circle(screen, (cx, cy), 12, color, 2)
         
-        # ===== 웹캠 PIP =====
+        # ===== 웹캠 PIP (하단 가운데) =====
         if frame is not None:
             pip = cv2.resize(frame, (self.PIP_W, self.PIP_H))
-            pip_x = self.SCREEN_W - self.PIP_W - 10
+            pip_x = (self.SCREEN_W - self.PIP_W) // 2
             pip_y = self.SCREEN_H - self.PIP_H - 10
             screen[pip_y:pip_y + self.PIP_H, pip_x:pip_x + self.PIP_W] = pip
             cv2.rectangle(screen, (pip_x - 2, pip_y - 2),
@@ -276,16 +284,132 @@ class PuzzleGame:
                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (150, 150, 150), 1)
             
             self._draw_overlay(screen, "SPOT THE DIFFERENCE!",
-                             "Press [N] to start", self.COLOR_ACCENT)
+                             "Wave palm then flip to start!", self.COLOR_ACCENT)
         
         elif self.state == 'clear':
+            # 축하 파티클 렌더링
+            self._update_and_draw_particles(screen)
+            
             bonus = max(0, 100 - int(self.elapsed))
             self._draw_overlay(screen,
                              f"LEVEL {self.level} CLEAR!",
-                             f"Time: {self.elapsed:.1f}s  |  Press [N] for next level",
+                             f"Time: {self.elapsed:.1f}s  |  Flip to next level!",
                              self.COLOR_FOUND)
         
         return screen
+    
+    def _spawn_celebration(self):
+        """축하 파티클 생성 — 축포 + 별 + 하트"""
+        import random
+        self.particles = []
+        
+        # 축포 발사 위치 (좌, 중, 우 3곳에서)
+        launch_points = [
+            (100, self.SCREEN_H),
+            (self.SCREEN_W // 2, self.SCREEN_H),
+            (self.SCREEN_W - 100, self.SCREEN_H),
+        ]
+        
+        colors = [
+            (80, 200, 255),   # 노랑
+            (80, 255, 80),    # 초록
+            (255, 100, 100),  # 파랑
+            (100, 100, 255),  # 빨강
+            (255, 100, 255),  # 핑크
+            (0, 200, 255),    # 주황
+            (255, 255, 100),  # 시안
+            (150, 100, 255),  # 보라
+        ]
+        
+        shapes = ['circle', 'star', 'heart', 'square', 'diamond']
+        
+        for lx, ly in launch_points:
+            for _ in range(40):
+                angle = random.uniform(-3.14, 0)  # 위쪽으로
+                speed = random.uniform(4, 14)
+                self.particles.append({
+                    'x': float(lx + random.randint(-30, 30)),
+                    'y': float(ly),
+                    'vx': speed * np.cos(angle) + random.uniform(-2, 2),
+                    'vy': speed * np.sin(angle) - random.uniform(2, 6),
+                    'size': random.randint(4, 12),
+                    'color': random.choice(colors),
+                    'shape': random.choice(shapes),
+                    'life': random.uniform(2.0, 4.0),
+                    'born': time.time(),
+                    'gravity': random.uniform(0.08, 0.15),
+                    'rotation': random.uniform(0, 360),
+                    'rot_speed': random.uniform(-5, 5),
+                })
+    
+    def _update_and_draw_particles(self, screen):
+        """파티클 업데이트 + 렌더링"""
+        now = time.time()
+        alive = []
+        
+        for p in self.particles:
+            age = now - p['born']
+            if age > p['life']:
+                continue
+            
+            # 물리 업데이트
+            p['vy'] += p['gravity']
+            p['x'] += p['vx']
+            p['y'] += p['vy']
+            p['rotation'] += p['rot_speed']
+            
+            # 알파 (서서히 사라짐)
+            alpha = max(0, 1.0 - age / p['life'])
+            
+            x, y = int(p['x']), int(p['y'])
+            s = int(p['size'] * alpha)
+            if s < 1 or x < 0 or x >= self.SCREEN_W or y < 0 or y >= self.SCREEN_H:
+                alive.append(p)
+                continue
+            
+            # 색상에 알파 적용
+            color = tuple(int(c * alpha) for c in p['color'])
+            
+            if p['shape'] == 'circle':
+                cv2.circle(screen, (x, y), s, color, -1)
+            
+            elif p['shape'] == 'star':
+                pts = []
+                for i in range(5):
+                    a = np.radians(p['rotation'] + i * 72)
+                    pts.append([int(x + s * np.cos(a)), int(y + s * np.sin(a))])
+                    a = np.radians(p['rotation'] + i * 72 + 36)
+                    pts.append([int(x + s * 0.4 * np.cos(a)), int(y + s * 0.4 * np.sin(a))])
+                cv2.fillPoly(screen, [np.array(pts, np.int32)], color)
+            
+            elif p['shape'] == 'heart':
+                pts = []
+                for a in np.linspace(0, 2 * np.pi, 20):
+                    px = 16 * np.sin(a) ** 3
+                    py = -(13 * np.cos(a) - 5 * np.cos(2*a) - 2 * np.cos(3*a) - np.cos(4*a))
+                    pts.append([int(x + px * s / 16), int(y + py * s / 16)])
+                cv2.fillPoly(screen, [np.array(pts, np.int32)], color)
+            
+            elif p['shape'] == 'square':
+                half = s
+                angle = np.radians(p['rotation'])
+                cos_a, sin_a = np.cos(angle), np.sin(angle)
+                corners = []
+                for dx, dy in [(-half, -half), (half, -half), (half, half), (-half, half)]:
+                    rx = int(x + dx * cos_a - dy * sin_a)
+                    ry = int(y + dx * sin_a + dy * cos_a)
+                    corners.append([rx, ry])
+                cv2.fillPoly(screen, [np.array(corners, np.int32)], color)
+            
+            elif p['shape'] == 'diamond':
+                pts = np.array([
+                    [x, y - s], [x + s, y], [x, y + s], [x - s, y]
+                ], np.int32)
+                cv2.fillPoly(screen, [pts], color)
+            
+            alive.append(p)
+        
+        self.particles = alive
     
     def _load_slideshow(self):
         """대기 화면용 슬라이드쇼 이미지 로드"""
@@ -322,9 +446,10 @@ class PuzzleGame:
         
         print("=" * 50)
         print(" 🎮 숨은 그림 찾기 - 검지 포인팅")
-        print(" [N] 새 게임 / 다음 레벨")
-        print(" [R] 현재 레벨 재시작")
-        print(" [Q] 종료")
+        print(" 👋 손바닥→뒤집기 = 새 게임/다음 레벨")
+        print(" 👊 주먹 쥐기(1.5초) = 재시작")
+        print(" ✌️ 브이(2초) = 종료")
+        print(" [N]/[R]/[Q] 키도 동작")
         print("=" * 50)
         
         while True:
@@ -355,6 +480,23 @@ class PuzzleGame:
             elif self.state == 'playing':
                 self.dwell_target = None
                 self.dwell_progress = 0.0
+            
+            # 플립 제스처 감지 → 다음 퍼즐 (ready/clear 상태에서만)
+            if self.tracker.get_flip_triggered():
+                if self.state in ('ready', 'clear'):
+                    if self.state == 'clear':
+                        self.score += max(0, 100 - int(self.elapsed)) + self.found_count * 20
+                        self.level += 1
+                    self.new_puzzle()
+            
+            # 주먹 제스처 감지 → 재시작 (playing 상태에서만)
+            if self.tracker.get_fist_triggered():
+                if self.state == 'playing':
+                    self.new_puzzle()
+            
+            # 교차 제스처 감지 → 종료
+            if self.tracker.get_cross_triggered():
+                break
             
             # 렌더링
             screen = self.render(frame, cursor_screen, is_pointing)
